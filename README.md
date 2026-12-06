@@ -6,7 +6,7 @@ AutoMate AI is an AI-powered academic productivity platform that brings together
 
 It connects assignments, deadlines, schedules, study materials, and academic information, allowing students to manage everything from a single place.
 
-Powered by Google Gemini, AutoMate AI goes beyond organizing information. It understands previously uploaded study materials, answers academic questions, helps prioritize assignments, creates tasks, schedules calendar events, and sets reminders through an intelligent AI Agent.
+Powered by Google Gemini, AutoMate AI goes beyond organizing information. It understands previously uploaded study materials, answers academic questions, gives information from google drive through ai agent, helps prioritize assignments, creates tasks, schedules calendar events, and sets reminders through an intelligent AI Agent.
 
 With document analysis, persistent Academic Memory, voice interaction, and automated academic planning, AutoMate AI transforms scattered academic responsibilities into an organized and actionable workflow.
 
