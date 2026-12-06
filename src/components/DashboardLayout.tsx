@@ -13,15 +13,19 @@ import {
   AlertTriangle,
   ChevronLeft,
   LogOut,
+  LogIn,
   CircleDot,
 } from 'lucide-react';
-import type { DashboardPage, DashboardData } from '@/types';
+import type { AuthUser, DashboardPage, DashboardData } from '@/types';
 import ConnectionBanner, { ConnectionPill } from './ConnectionBanner';
 
 type DashboardLayoutProps = {
   page: DashboardPage;
   setPage: (p: DashboardPage) => void;
   onExit: () => void;
+  user: AuthUser | null;
+  onGoogleLogin: () => void;
+  onLogout: () => void;
   data: DashboardData;
   children: React.ReactNode;
 };
@@ -39,11 +43,15 @@ export default function DashboardLayout({
   page,
   setPage,
   onExit,
+  user,
+  onGoogleLogin,
+  onLogout,
   data,
   children,
 }: DashboardLayoutProps) {
   const [collapsed, setCollapsed] = useState(false);
   const criticalRisks = data.risks.filter((r) => r.severity === 'critical' || r.severity === 'high').length;
+  const userInitial = (user?.name || user?.email || 'D').charAt(0).toUpperCase();
 
   return (
     <div className="flex h-screen overflow-hidden bg-ink-50">
@@ -94,6 +102,16 @@ export default function DashboardLayout({
         </nav>
 
         <div className="border-t border-ink-800 p-3">
+          {user && (
+            <button
+              onClick={onLogout}
+              className="mb-1 flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-ink-400 transition-colors hover:bg-ink-800 hover:text-coral-300"
+              title="Sign out"
+            >
+              <LogOut className="h-5 w-5 shrink-0" />
+              {!collapsed && <span>Sign out</span>}
+            </button>
+          )}
           <button
             onClick={onExit}
             className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-ink-400 transition-colors hover:bg-ink-800 hover:text-ink-200"
@@ -120,7 +138,7 @@ export default function DashboardLayout({
             <h1 className="font-display text-lg font-bold text-ink-900">
               {navItems.find((n) => n.id === page)?.label}
             </h1>
-            <ConnectionPill />
+            <ConnectionPill user={user} />
           </div>
 
           <div className="flex items-center gap-3">
@@ -140,14 +158,38 @@ export default function DashboardLayout({
                 </span>
               )}
             </button>
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-brand-500 text-sm font-bold text-white">
-              S
-            </div>
+            {user ? (
+              <div className="flex items-center gap-2.5">
+                <div className="hidden text-right sm:block">
+                  <p className="text-xs font-semibold text-ink-900">{user.name}</p>
+                  <p className="text-[11px] text-ink-400">{user.email}</p>
+                </div>
+                {user.avatarUrl ? (
+                  <img
+                    src={user.avatarUrl}
+                    alt={user.name}
+                    className="h-10 w-10 rounded-full object-cover ring-1 ring-ink-200"
+                  />
+                ) : (
+                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-brand-500 text-sm font-bold text-white">
+                    {userInitial}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <button
+                onClick={onGoogleLogin}
+                className="flex items-center gap-1.5 rounded-xl bg-brand-500 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-brand-600"
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                Sign in with Google
+              </button>
+            )}
           </div>
         </header>
 
         {/* Connection warning banner */}
-        <ConnectionBanner />
+        <ConnectionBanner user={user} onGoogleLogin={onGoogleLogin} />
 
         {/* Page content */}
         <main className="flex-1 overflow-y-auto scrollbar-thin p-6">

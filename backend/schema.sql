@@ -6,6 +6,18 @@
 -- Required: pgvector extension for semantic search (Memory feature)
 CREATE EXTENSION IF NOT EXISTS vector;
 
+-- ─── Users table ─────────────────────────────────────────────────────
+-- Stores authenticated users signed in via Google OAuth
+CREATE TABLE IF NOT EXISTS users (
+    id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    google_sub     TEXT UNIQUE NOT NULL,
+    email          TEXT UNIQUE NOT NULL,
+    name           TEXT,
+    avatar_url     TEXT,
+    created_at     TIMESTAMPTZ DEFAULT NOW(),
+    last_login_at  TIMESTAMPTZ DEFAULT NOW()
+);
+
 -- ─── Documents table ─────────────────────────────────────────────────
 -- Stores all uploaded documents and their Gemini analysis results
 CREATE TABLE IF NOT EXISTS documents (
@@ -115,6 +127,20 @@ CREATE TABLE IF NOT EXISTS agent_actions (
     result          JSONB,                   -- Response from the integration API
     user_id         UUID,
     created_at      TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- ─── Agent proposed actions ───────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS agent_proposed_actions (
+    id          UUID PRIMARY KEY,
+    type        TEXT NOT NULL,
+    label       TEXT,
+    description TEXT,
+    details     JSONB DEFAULT '{}',
+    approved    BOOLEAN DEFAULT FALSE,
+    executed    BOOLEAN DEFAULT FALSE,
+    result      TEXT,
+    user_id     UUID,
+    created_at  TIMESTAMPTZ DEFAULT NOW()
 );
 
 -- ─── Helpful views ───────────────────────────────────────────────────

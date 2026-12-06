@@ -9,22 +9,32 @@ import {
   FileWarning,
   ChevronDown,
   ChevronRight,
+  RefreshCw,
 } from 'lucide-react';
-import type { DashboardData, Assignment } from '@/types';
+import type { AuthUser, DashboardData, Assignment } from '@/types';
 import { PriorityBadge, StatusBadge } from '../DashboardLayout';
-import { fetchAssignments, markAssignmentComplete } from '@/api';
+import { fetchAssignments, markAssignmentComplete, syncClassroom } from '@/api';
 
 type Props = {
   data: DashboardData;
+  user?: AuthUser | null;
+  onRefresh?: () => void;
 };
 
-export default function Assignments({ data }: Props) {
+export default function Assignments({ data, user, onRefresh }: Props) {
   const [assignments, setAssignments] = useState<Assignment[]>(data.assignments);
   const [expanded, setExpanded] = useState<string | null>(assignments[0]?.id || null);
   const [filter, setFilter] = useState<'all' | 'active' | 'completed'>('all');
   const [completing, setCompleting] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const [syncMsg, setSyncMsg] = useState<string | null>(null);
 
   useEffect(() => {
+    setAssignments(data.assignments);
+  }, [data.assignments]);
+
+  useEffect(() => {
+    if (!user) return;
     let active = true;
 
     const refresh = async () => {
@@ -43,7 +53,27 @@ export default function Assignments({ data }: Props) {
       active = false;
       window.clearInterval(timer);
     };
-  }, []);
+  }, [user]);
+
+  const handleSyncClassroom = async () => {
+    if (!user) {
+      setSyncMsg('Sign in with Google first to sync your Google Classroom.');
+      return;
+    }
+    setSyncing(true);
+    setSyncMsg(null);
+    try {
+      const res = await syncClassroom();
+      const latest = await fetchAssignments();
+      setAssignments(latest);
+      onRefresh?.();
+      setSyncMsg(`Synced Classroom: ${res.added} added, ${res.updated} updated (${res.total} total).`);
+    } catch (err) {
+      setSyncMsg(err instanceof Error ? err.message : 'Classroom sync failed.');
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   const markComplete = async (id: string) => {
     setCompleting(id);
@@ -86,25 +116,44 @@ export default function Assignments({ data }: Props) {
     return true;
   });
 
-  const sorted = [...filtered].sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  const sorted = [...filtered].sort((a, b) =>
+    (a.dueDate || '9999-12-31').localeCompare(b.dueDate || '9999-12-31')
+  );
 
   return (
     <div className="space-y-6">
-      {/* Filter tabs */}
-      <div className="flex items-center gap-2">
-        {(['all', 'active', 'completed'] as const).map((f) => (
-          <button
-            key={f}
-            onClick={() => setFilter(f)}
-            className={`rounded-lg px-4 py-2 text-sm font-medium capitalize transition-all ${filter === f
-              ? 'bg-ink-900 text-white'
-              : 'bg-white text-ink-600 ring-1 ring-ink-200 hover:bg-ink-50'
-              }`}
-          >
-            {f} ({f === 'all' ? assignments.length : f === 'active' ? assignments.filter(a => a.status !== 'submitted' && a.status !== 'graded').length : assignments.filter(a => a.status === 'submitted' || a.status === 'graded').length})
-          </button>
-        ))}
+      {/* Filter tabs + Classroom sync */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          {(['all', 'active', 'completed'] as const).map((f) => (
+            <button
+              key={f}
+              onClick={() => setFilter(f)}
+              className={`rounded-lg px-4 py-2 text-sm font-medium capitalize transition-all ${filter === f
+                ? 'bg-ink-900 text-white'
+                : 'bg-white text-ink-600 ring-1 ring-ink-200 hover:bg-ink-50'
+                }`}
+            >
+              {f} ({f === 'all' ? assignments.length : f === 'active' ? assignments.filter(a => a.status !== 'submitted' && a.status !== 'graded').length : assignments.filter(a => a.status === 'submitted' || a.status === 'graded').length})
+            </button>
+          ))}
+        </div>
+
+        <button
+          onClick={() => void handleSyncClassroom()}
+          disabled={syncing}
+          className="flex items-center gap-2 rounded-xl bg-brand-500 px-4 py-2 text-sm font-semibold text-white transition-all hover:bg-brand-600 disabled:opacity-50"
+        >
+          <RefreshCw className={`h-4 w-4 ${syncing ? 'animate-spin' : ''}`} />
+          {syncing ? 'Syncing Classroom...' : 'Sync Classroom'}
+        </button>
       </div>
+
+      {syncMsg && (
+        <div className="rounded-xl bg-brand-50 px-4 py-2.5 text-sm text-brand-800 ring-1 ring-brand-200">
+          {syncMsg}
+        </div>
+      )}
 
       {/* Assignment cards */}
       <div className="space-y-3">
@@ -131,7 +180,9 @@ export default function Assignments({ data }: Props) {
               <div className="hidden items-center gap-2 sm:flex">
                 <Clock className="h-4 w-4 text-ink-400" />
                 <span className="text-xs text-ink-500">
-                  Due {new Date(a.dueDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                  {a.dueDate
+                    ? `Due ${new Date(a.dueDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`
+                    : 'No due date'}
                 </span>
               </div>
 
@@ -218,11 +269,15 @@ export default function Assignments({ data }: Props) {
                         <span className="text-xs font-semibold uppercase text-ink-500">Deadline</span>
                       </div>
                       <p className="mt-1 text-sm font-semibold text-ink-900">
-                        {new Date(a.dueDate).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
+                        {a.dueDate
+                          ? new Date(a.dueDate).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })
+                          : 'No due date set'}
                       </p>
-                      <p className="text-xs text-ink-500">
-                        {Math.ceil((new Date(a.dueDate).getTime() - Date.now()) / 86400000)} days remaining
-                      </p>
+                      {a.dueDate && (
+                        <p className="text-xs text-ink-500">
+                          {Math.ceil((new Date(a.dueDate).getTime() - Date.now()) / 86400000)} days remaining
+                        </p>
+                      )}
                     </div>
                     {a.status !== 'submitted' && a.status !== 'graded' && (
                       <button

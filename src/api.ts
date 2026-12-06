@@ -1,6 +1,8 @@
 import type {
   ApiConfig,
+  AuthUser,
   CalendarEvent,
+  DriveFile,
   UploadedDocument,
   Assignment,
   RiskAlert,
@@ -11,36 +13,21 @@ import type {
   ProposedAction,
 } from '@/types';
 
-// ============================================================================
-// API CLIENT - Connect to your own local backend
-// ============================================================================
-//
-// This client is designed to talk to YOUR local Python + FastAPI backend,
-// NOT through Bolt. Set the base URL in Settings or localStorage.
-//
-// Expected FastAPI endpoints (implement these on your backend):
-//   GET    /api/health                    -> { status: "ok" }
-//   GET    /api/dashboard                 -> DashboardData
-//   POST   /api/documents/upload          -> multipart upload -> UploadedDocument
-//   GET    /api/documents                 -> UploadedDocument[]
-//   DELETE /api/documents/:id             -> { success: true }
-//   POST   /api/agent/chat                -> { message: string } -> AgentMessage
-//   POST   /api/agent/approve/:actionId   -> { success: true }
-//   GET    /api/assignments               -> Assignment[]
-//   PATCH  /api/assignments/:id           -> partial Assignment
-//   POST   /api/memory/query              -> { query: string } -> MemoryEntry
-//   GET    /api/memory                    -> MemoryEntry[]
-//   GET    /api/integrations              -> Integration[]
-//   POST   /api/integrations/:provider    -> { connected: true }
-//   DELETE /api/integrations/:provider    -> { disconnected: true }
-//
-// Gemini API can be called either:
-//   1. Server-side via your FastAPI backend (recommended, keeps keys safe)
-//   2. Or directly, by providing your Gemini API key in Settings
-//      (key stored in localStorage, sent as x-gemini-key header)
-// ============================================================================
-
 const STORAGE_KEY = 'automate_api_config';
+const TOKEN_KEY = 'automate_auth_token';
+
+const ENV_API_URL = (import.meta.env.VITE_API_URL as string | undefined)?.trim();
+
+function inferDefaultBaseUrl(): string {
+  if (ENV_API_URL) return ENV_API_URL.replace(/\/$/, '');
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname;
+    if (host !== 'localhost' && host !== '127.0.0.1') {
+      return '';
+    }
+  }
+  return 'http://localhost:8000';
+}
 
 // Track whether we're connected to a real backend
 let _connected: boolean | null = null;
@@ -60,6 +47,49 @@ function setConnected(value: boolean) {
     _connected = value;
     _listeners.forEach((cb) => cb(value));
   }
+}
+
+// ---- Auth token helpers ----
+
+export function getAuthToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setAuthToken(token: string) {
+  localStorage.setItem(TOKEN_KEY, token);
+}
+
+export function clearAuthToken() {
+  localStorage.removeItem(TOKEN_KEY);
+}
+
+export function consumeAuthRedirectFromHash(): { token: string | null; error: string | null } {
+  if (typeof window === 'undefined') return { token: null, error: null };
+  const hash = window.location.hash;
+  if (!hash || (!hash.includes('auth_token=') && !hash.includes('auth_error='))) {
+    return { token: null, error: null };
+  }
+  const params = new URLSearchParams(hash.slice(1));
+  const token = params.get('auth_token');
+  const error = params.get('auth_error');
+  if (token) {
+    setAuthToken(token);
+  }
+  window.history.replaceState(null, '', window.location.pathname + window.location.search);
+  return { token, error };
+}
+
+export function getGoogleLoginUrl(redirectTo?: string): string {
+  const config = getApiConfig();
+  const base = config.baseUrl.replace(/\/$/, '');
+  const target =
+    redirectTo || (typeof window !== 'undefined' ? window.location.origin : '');
+  const query = target ? `?redirect_to=${encodeURIComponent(target)}` : '';
+  return `${base}/auth/google/login${query}`;
 }
 
 // Try to ping the backend on startup
@@ -85,23 +115,39 @@ export async function probeBackend(): Promise<boolean> {
   }
 }
 
+const DEFAULT_BASE_URL = inferDefaultBaseUrl();
+
 const DEFAULT_CONFIG: ApiConfig = {
-  baseUrl: 'http://localhost:8000',
+  baseUrl: DEFAULT_BASE_URL,
   geminiApiKey: '',
   googleClientId: '',
   googleClientSecret: '',
-  googleRedirectUri: 'http://localhost:8000/auth/google/callback',
+  googleRedirectUri: `${DEFAULT_BASE_URL || (typeof window !== 'undefined' ? window.location.origin : '')}/auth/google/callback`,
   microsoftClientId: '',
   microsoftTenantId: '',
   microsoftClientSecret: '',
-  fastApiUrl: 'http://localhost:8000',
+  fastApiUrl: DEFAULT_BASE_URL,
   pgVectorUrl: 'postgresql://localhost:5432/automate',
 };
 
 export function getApiConfig(): ApiConfig {
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
-    if (stored) return { ...DEFAULT_CONFIG, ...JSON.parse(stored) };
+    if (stored) {
+      const parsed = JSON.parse(stored);
+      // In deployed builds with VITE_API_URL or non-localhost origin, prefer non-localhost baseUrl
+      const merged = { ...DEFAULT_CONFIG, ...parsed };
+      if (
+        typeof window !== 'undefined' &&
+        window.location.hostname !== 'localhost' &&
+        window.location.hostname !== '127.0.0.1' &&
+        typeof merged.baseUrl === 'string' &&
+        merged.baseUrl.includes('localhost')
+      ) {
+        merged.baseUrl = DEFAULT_BASE_URL;
+      }
+      return merged;
+    }
   } catch {
     // ignore
   }
@@ -117,9 +163,13 @@ export function saveApiConfig(config: Partial<ApiConfig>): ApiConfig {
 
 function authHeaders(): Record<string, string> {
   const config = getApiConfig();
+  const token = getAuthToken();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   };
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
   if (config.geminiApiKey) {
     headers['x-gemini-key'] = config.geminiApiKey;
   }
@@ -135,25 +185,44 @@ async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
       headers: { ...authHeaders(), ...(options?.headers || {}) },
     });
     if (!res.ok) {
-      throw new Error(`API ${res.status}: ${res.statusText}`);
+      let detail = res.statusText;
+      try {
+        const errBody = await res.json();
+        if (errBody?.detail) detail = errBody.detail;
+      } catch {
+        // ignore
+      }
+      throw new Error(`API ${res.status}: ${detail}`);
     }
     return (await res.json()) as T;
   } catch (err) {
-    // Return null-safe so UI can fall back to mock data
     if (err instanceof TypeError) {
-      // Network error - backend not running
       throw new Error(
-        `Cannot reach backend at ${config.baseUrl}. Make sure your FastAPI server is running.`
+        `Cannot reach backend at ${config.baseUrl || window.location.origin}. Make sure your FastAPI server is running.`
       );
     }
     throw err;
   }
 }
 
-// ---- Health check ----
+// ---- Health & Auth ----
 
-export async function checkHealth(): Promise<{ status: string; gemini: boolean }> {
+export async function checkHealth(): Promise<{ status: string; gemini: boolean; authenticated?: boolean; google_connected?: boolean }> {
   return apiFetch('/api/health');
+}
+
+export async function fetchCurrentUser(): Promise<AuthUser> {
+  return apiFetch('/api/auth/me');
+}
+
+export async function logoutUser(): Promise<void> {
+  try {
+    await apiFetch('/api/auth/logout', { method: 'POST' });
+  } catch {
+    // ignore network errors on logout
+  } finally {
+    clearAuthToken();
+  }
 }
 
 // ---- Dashboard ----
@@ -170,11 +239,16 @@ export async function fetchDocuments(): Promise<UploadedDocument[]> {
 
 export async function uploadDocument(file: File): Promise<UploadedDocument> {
   const config = getApiConfig();
+  const token = getAuthToken();
   const formData = new FormData();
   formData.append('file', file);
+  const headers: Record<string, string> = {};
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  if (config.geminiApiKey) headers['x-gemini-key'] = config.geminiApiKey;
+
   const res = await fetch(`${config.baseUrl}/api/documents/upload`, {
     method: 'POST',
-    headers: { ...(config.geminiApiKey ? { 'x-gemini-key': config.geminiApiKey } : {}) },
+    headers,
     body: formData,
   });
   if (!res.ok) throw new Error(`Upload failed: ${res.statusText}`);
@@ -183,6 +257,22 @@ export async function uploadDocument(file: File): Promise<UploadedDocument> {
 
 export async function deleteDocument(id: string): Promise<void> {
   await apiFetch(`/api/documents/${id}`, { method: 'DELETE' });
+}
+
+// ---- Google Drive & Classroom ----
+
+export async function fetchDriveFiles(query?: string): Promise<DriveFile[]> {
+  const qs = query ? `?q=${encodeURIComponent(query)}` : '';
+  const res = await apiFetch<{ files: DriveFile[] }>(`/api/drive/files${qs}`);
+  return res.files || [];
+}
+
+export async function importDriveFile(fileId: string): Promise<UploadedDocument> {
+  return apiFetch(`/api/drive/import/${encodeURIComponent(fileId)}`, { method: 'POST' });
+}
+
+export async function syncClassroom(): Promise<{ added: number; updated: number; total: number }> {
+  return apiFetch('/api/classroom/sync', { method: 'POST' });
 }
 
 // ---- Agent ----
@@ -194,7 +284,7 @@ export async function sendAgentMessage(message: string): Promise<AgentMessage> {
   });
 }
 
-export async function approveAction(actionId: string): Promise<{ success: boolean }> {
+export async function approveAction(actionId: string): Promise<{ success: boolean; result?: string }> {
   return apiFetch(`/api/agent/approve/${actionId}`, { method: 'POST' });
 }
 
@@ -242,7 +332,7 @@ export async function fetchIntegrations(): Promise<Integration[]> {
 
 export async function connectIntegration(
   provider: string
-): Promise<{ connected: boolean }> {
+): Promise<{ connected: boolean; authUrl?: string }> {
   return apiFetch(`/api/integrations/${provider}`, { method: 'POST' });
 }
 

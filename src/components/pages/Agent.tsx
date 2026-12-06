@@ -10,6 +10,8 @@ import {
   Bell,
   FileOutput,
   FileText,
+  CloudDownload,
+  Cloud,
   Loader2,
   Zap,
   Mic,
@@ -17,20 +19,37 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import type { DashboardData, AgentMessage, ProposedAction } from '@/types';
+import { approveAction, sendAgentMessage } from '@/api';
+import type { AuthUser, DashboardData, AgentMessage, ProposedAction } from '@/types';
 
 type Props = {
   data: DashboardData;
+  user?: AuthUser | null;
+  onRefresh?: () => void;
 };
 
-// ---- Settings you may want to change ----
-const API_BASE = 'http://localhost:8000';
-const USER_NAME = 'Pragya';
 const VOICE_LANG = 'en-IN';
 
-const SpeechRec: any =
+type SpeechRecognitionInstance = {
+  lang: string;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onstart: (() => void) | null;
+  onend: (() => void) | null;
+  onerror: (() => void) | null;
+  onresult: ((e: { results?: ArrayLike<ArrayLike<{ transcript?: string }>> }) => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+};
+
+type SpeechRecognitionCtor = new () => SpeechRecognitionInstance;
+
+const SpeechRec: SpeechRecognitionCtor | null =
   typeof window !== 'undefined'
-    ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
+    ? ((window as unknown as Record<string, SpeechRecognitionCtor | undefined>).SpeechRecognition ||
+        (window as unknown as Record<string, SpeechRecognitionCtor | undefined>).webkitSpeechRecognition ||
+        null)
     : null;
 
 const actionIcons: Record<string, typeof CalendarPlus> = {
@@ -39,6 +58,7 @@ const actionIcons: Record<string, typeof CalendarPlus> = {
   reminder: Bell,
   file_organize: FileOutput,
   draft_outline: FileText,
+  import_drive_file: CloudDownload,
 };
 
 const actionColors: Record<string, string> = {
@@ -47,26 +67,17 @@ const actionColors: Record<string, string> = {
   reminder: 'bg-amber-100 text-amber-600',
   file_organize: 'bg-ink-100 text-ink-600',
   draft_outline: 'bg-coral-100 text-coral-600',
+  import_drive_file: 'bg-amber-100 text-amber-700',
 };
 
 const suggestions = [
+  'Go to my Google Drive and summarize my notes',
+  'Find my study notes in Drive and extract deadlines',
   'Plan my week based on current workload',
-  'What assignments are at risk?',
-  'Create a study schedule for my DBMS practical',
-  'Break down the OS assignment into subtasks',
+  'Sync Google Classroom and check what is due',
 ];
 
-async function postJson(path: string, body?: unknown) {
-  const res = await fetch(`${API_BASE}${path}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  if (!res.ok) throw new Error(String(res.status));
-  return res.json();
-}
-
-function buildGreeting(data: DashboardData): string {
+function buildGreeting(data: DashboardData, userName: string): string {
   const h = new Date().getHours();
   const part = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
   const today = new Date();
@@ -78,7 +89,7 @@ function buildGreeting(data: DashboardData): string {
     .filter((x) => x.days >= 0)
     .sort((x, y) => x.days - y.days);
 
-  let text = `${part}, ${USER_NAME}! I'm your AutoMate assistant.`;
+  let text = `${part}, ${userName}! I'm your AutoMate assistant.`;
   if (upcoming.length) {
     const next = upcoming[0];
     const when = next.days === 0 ? 'today' : next.days === 1 ? 'tomorrow' : `in ${next.days} days`;
@@ -89,7 +100,7 @@ function buildGreeting(data: DashboardData): string {
   if (data.risks.length) {
     text += ` I also spotted ${data.risks.length} risk${data.risks.length > 1 ? 's' : ''} to look at.`;
   }
-  text += ' What would you like to do? For example, say: plan my week.';
+  text += ' What would you like to do? For example, say: go to Drive and get my notes.';
   return text;
 }
 
@@ -107,12 +118,13 @@ function speechFromReply(content: string, actionCount: number): string {
   return short;
 }
 
-export default function Agent({ data }: Props) {
+export default function Agent({ data, user, onRefresh }: Props) {
+  const userName = user?.name?.split(' ')[0] || 'Student';
   const [messages, setMessages] = useState<AgentMessage[]>([
     {
       id: 'welcome',
       role: 'system',
-      content: `Hi ${USER_NAME}! AutoMate AI Agent is ready. Ask me to plan your week, analyze workload risks, or break down assignments. I propose actions and only run them after you approve. Tap the speaker button to talk to me.`,
+      content: `Hi ${userName}! AutoMate AI Agent is ready. Ask me to get your notes from Google Drive, sync Google Classroom, plan your week, or analyze workload risks. I propose actions and only run them after you approve.`,
       timestamp: new Date().toISOString(),
     },
   ]);
@@ -122,7 +134,7 @@ export default function Agent({ data }: Props) {
   const [voiceOn, setVoiceOn] = useState(false);
   const [listening, setListening] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
-  const recRef = useRef<any>(null);
+  const recRef = useRef<SpeechRecognitionInstance | null>(null);
   const voiceOnRef = useRef(false);
   const handleSendRef = useRef<(text?: string, fromVoice?: boolean) => void>(() => {});
 
@@ -173,7 +185,7 @@ export default function Agent({ data }: Props) {
     rec.onstart = () => setListening(true);
     rec.onend = () => setListening(false);
     rec.onerror = () => setListening(false);
-    rec.onresult = (e: any) => {
+    rec.onresult = (e) => {
       const transcript = e.results?.[0]?.[0]?.transcript;
       if (transcript) handleSendRef.current(transcript, true);
     };
@@ -188,7 +200,7 @@ export default function Agent({ data }: Props) {
 
   const startVoiceAssistant = () => {
     setVoice(true);
-    const greeting = buildGreeting(data);
+    const greeting = buildGreeting(data, userName);
     setMessages((prev) => [
       ...prev,
       { id: `g-${Date.now()}`, role: 'agent', content: greeting, timestamp: new Date().toISOString() },
@@ -228,11 +240,11 @@ export default function Agent({ data }: Props) {
 
     for (const a of list) {
       try {
-        const r = await postJson(`/api/agent/approve/${a.id}`);
+        const r = await approveAction(a.id);
         okIds.add(a.id);
         lines.push(`• ${a.label}: ${r.result || 'Done'}`);
       } catch {
-        lines.push(`• ${a.label}: failed (backend offline, or this was a demo action)`);
+        lines.push(`• ${a.label}: failed (sign in with Google / ensure backend is live)`);
       }
     }
 
@@ -240,13 +252,16 @@ export default function Agent({ data }: Props) {
       okIds.has(a.id) ? { ...a, approved: true, executed: true } : a;
     setActions((prev) => prev.map(mark));
     setMessages((prev) => prev.map((m) => (m.actions ? { ...m, actions: m.actions.map(mark) } : m)));
+    if (okIds.size > 0) {
+      onRefresh?.();
+    }
 
-    addSystem(`${okIds.size} of ${list.length} action(s) completed:\n${lines.join('\n')}\nRefresh the page to see them in Overview and Assignments.`);
+    addSystem(`${okIds.size} of ${list.length} action(s) completed:\n${lines.join('\n')}`);
 
     if (voiceOnRef.current) {
       speak(
         okIds.size === list.length
-          ? `Done, ${USER_NAME}. ${okIds.size} action${okIds.size > 1 ? 's' : ''} completed.`
+          ? `Done, ${userName}. ${okIds.size} action${okIds.size > 1 ? 's' : ''} completed.`
           : `${okIds.size} of ${list.length} actions completed. Some failed, please check the screen.`,
         afterSpeaking
       );
@@ -267,7 +282,7 @@ export default function Agent({ data }: Props) {
     if (fromVoice) {
       const lower = message.toLowerCase();
       if (/\b(stop|goodbye|bye|that'?s all|turn off)\b/.test(lower)) {
-        stopVoiceAssistant(`Okay ${USER_NAME}, talk to you later.`);
+        stopVoiceAssistant(`Okay ${userName}, talk to you later.`);
         return;
       }
       const pending = actions.filter((a) => !a.executed);
@@ -282,7 +297,10 @@ export default function Agent({ data }: Props) {
     let proposed: ProposedAction[];
 
     try {
-      const res = await postJson('/api/agent/chat', { message });
+      if (!user) {
+        throw new Error('Demo mode');
+      }
+      const res = await sendAgentMessage(message);
       proposed = (res.actions || []) as ProposedAction[];
       agentMsg = {
         id: res.id || `a-${Date.now()}`,
@@ -290,15 +308,18 @@ export default function Agent({ data }: Props) {
         content: res.content || 'I could not generate a reply.',
         timestamp: res.timestamp || new Date().toISOString(),
         actions: proposed,
+        usedTools: res.usedTools,
         status: 'proposing',
       };
+      if (res.usedTools?.some((t) => t.tool === 'sync_google_classroom')) {
+        onRefresh?.();
+      }
     } catch {
-      // Backend not reachable: fall back to the built-in demo behaviour
       proposed = generateActions(message, data);
       agentMsg = {
         id: `a-${Date.now()}`,
         role: 'agent',
-        content: `(Offline demo mode)\n${generateResponse(message, data, proposed)}`,
+        content: `${user ? '(Backend unreachable — demo fallback)' : '(Demo mode — sign in with Google for live Drive & Classroom access)'}\n${generateResponse(message, data)}`,
         timestamp: new Date().toISOString(),
         actions: proposed,
         status: 'proposing',
@@ -340,7 +361,9 @@ export default function Agent({ data }: Props) {
           </div>
           <div>
             <h2 className="font-display text-base font-bold text-white">AI Agent</h2>
-            <p className="text-xs text-ink-400">Powered by Gemini · Voice assistant for {USER_NAME}</p>
+            <p className="text-xs text-ink-400">
+              Powered by Gemini · Google Drive, Classroom &amp; Calendar tools for {userName}
+            </p>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -373,7 +396,7 @@ export default function Agent({ data }: Props) {
             <div className="rounded-2xl rounded-tl-sm bg-ink-100 px-4 py-3">
               <div className="flex items-center gap-2 text-sm text-ink-500">
                 <Sparkles className="h-4 w-4 text-brand-500 animate-pulse" />
-                Analyzing your workload and generating a plan...
+                Checking your workspace &amp; Google Drive...
               </div>
             </div>
           </div>
@@ -416,7 +439,7 @@ export default function Agent({ data }: Props) {
             }
           }}
           rows={1}
-          placeholder="Ask the agent to plan, analyze, or take action..."
+          placeholder="Ask the agent to get your Drive notes, plan your week, or sync Classroom..."
           className="flex-1 resize-none bg-transparent text-sm text-ink-900 placeholder-ink-400 outline-none"
         />
         <button
@@ -471,6 +494,20 @@ function MessageBubble({
         {isUser ? <User className="h-4 w-4 text-white" /> : <Bot className="h-4 w-4 text-brand-400" />}
       </div>
       <div className={`max-w-[80%] ${isUser ? 'items-end' : 'items-start'}`}>
+        {message.usedTools && message.usedTools.length > 0 && (
+          <div className="mb-1.5 flex flex-wrap gap-1.5">
+            {message.usedTools.map((t, idx) => (
+              <span
+                key={`${t.tool}-${idx}`}
+                className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-700 ring-1 ring-amber-200"
+              >
+                <Cloud className="h-3 w-3" />
+                {t.label}
+              </span>
+            ))}
+          </div>
+        )}
+
         <div className={`rounded-2xl px-4 py-3 text-sm ${
           isUser
             ? 'rounded-tr-sm bg-brand-500 text-white'
@@ -543,21 +580,18 @@ function MessageBubble({
   );
 }
 
-// ---- Offline fallback (only used when the backend cannot be reached) ----
+// ---- Offline fallback (only used when unauthenticated or backend unreachable) ----
 
-function generateResponse(message: string, data: DashboardData, actions: ProposedAction[]): string {
+function generateResponse(message: string, data: DashboardData): string {
   const lower = message.toLowerCase();
+  if (lower.includes('drive') || lower.includes('notes')) {
+    return 'Sign in with Google to let me search and read your Google Drive notes directly! Once signed in, I can fetch your docs/PDFs from Drive, summarize them, and extract deadlines.';
+  }
   if (lower.includes('plan') || lower.includes('week') || lower.includes('schedule')) {
     return `I've analyzed your current workload. You have ${data.stats.pendingAssignments} pending assignments with ${data.risks.length} detected risk${data.risks.length > 1 ? 's' : ''}. The main concern is ${data.risks[0]?.title || 'deadline clustering'}.\n\nHere's my proposed plan. Review each action and approve the ones you want me to execute:`;
   }
   if (lower.includes('risk') || lower.includes('behind') || lower.includes('conflict')) {
     return `Based on my analysis, here are the current risks:\n\n${data.risks.map(r => `• ${r.title}`).join('\n')}\n\nI recommend the following actions to address these risks:`;
-  }
-  if (lower.includes('break') || lower.includes('subtask') || lower.includes('split')) {
-    return `I can break down your assignments into manageable subtasks. Based on your document analysis, here are the key actions:`;
-  }
-  if (lower.includes('study') || lower.includes('exam') || lower.includes('practical')) {
-    return `I'll create a focused study plan for your upcoming exam. Based on your uploaded materials and current workload, here are my recommendations:`;
   }
   return `I understand. Based on your current academic context — ${data.stats.activeCourses} courses, ${data.stats.pendingAssignments} pending assignments, and ${data.documents.length} analyzed documents — here's what I propose:`;
 }
@@ -576,42 +610,20 @@ function generateActions(message: string, data: DashboardData): ProposedAction[]
           id: `act-${id++}`,
           type: 'calendar_event',
           label: `Block study time for ${a.title}`,
-          description: `Schedule a 2-hour focused session for ${a.subject}. Due ${new Date(a.dueDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}. Current progress: ${a.progress}%.`,
+          description: `Schedule a 2-hour focused session for ${a.subject}.`,
           approved: false,
           executed: false,
         });
       });
+  } else {
     baseActions.push({
       id: `act-${id++}`,
-      type: 'reminder',
-      label: 'Set reminder for upcoming deadlines',
-      description: 'Get notified 48 hours before each deadline with a progress check.',
+      type: 'task_create',
+      label: 'Organize pending tasks',
+      description: 'Create structured task entries for pending assignments.',
       approved: false,
       executed: false,
     });
-  } else if (lower.includes('risk') || lower.includes('behind')) {
-    data.risks.forEach((r) => {
-      baseActions.push({
-        id: `act-${id++}`,
-        type: 'calendar_event',
-        label: r.suggestedAction.split('.')[0],
-        description: r.description,
-        approved: false,
-        executed: false,
-      });
-    });
-  } else if (lower.includes('study') || lower.includes('exam')) {
-    baseActions.push(
-      { id: `act-${id++}`, type: 'calendar_event', label: 'Study session: Review key topics', description: 'Block 3 hours for comprehensive review of exam topics extracted from your documents.', approved: false, executed: false },
-      { id: `act-${id++}`, type: 'task_create', label: 'Create exam prep checklist', description: 'Generate a topic-by-topic checklist based on your syllabus and notes.', approved: false, executed: false },
-      { id: `act-${id++}`, type: 'reminder', label: 'Set pre-exam reminders', description: 'Reminders 3 days, 1 day, and 2 hours before the exam.', approved: false, executed: false },
-    );
-  } else {
-    baseActions.push(
-      { id: `act-${id++}`, type: 'task_create', label: 'Organize pending tasks', description: 'Create structured task entries for all pending assignments with priorities.', approved: false, executed: false },
-      { id: `act-${id++}`, type: 'calendar_event', label: 'Schedule focused work blocks', description: 'Block calendar time for your highest-priority assignments.', approved: false, executed: false },
-    );
   }
-
   return baseActions;
 }
