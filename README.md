@@ -2,7 +2,7 @@
 
 **One workspace. Every academic responsibility. One intelligent assistant.**
 
-AutoMate AI is an AI-powered academic productivity platform that brings together **Google Classroom, Google Calendar, notes and uploaded study documents with Gemini-powered document analysis, academic search, and planning** into one unified workspace.
+AutoMate AI is an AI-powered academic productivity platform that brings together **Google Classroom, Google Calendar, Google Drive ,notes and uploaded study documents with Gemini-powered document analysis, academic search, and planning** into one unified workspace.
 
 It connects assignments, deadlines, schedules, study materials, and academic information, allowing students to manage everything from a single place.
 
@@ -12,7 +12,8 @@ With document analysis, persistent Academic Memory, voice interaction, and autom
 
 **Less time managing platforms. More time learning, building, and growing.**
 
-<img width="1817" height="901" alt="Screenshot 2026-11-15 164758" src="https://github.com/user-attachments/assets/00b789c7-b003-4eb2-8c5b-3e3a79f4d8cc" />
+<img width="1751" height="920" alt="image" src="https://github.com/user-attachments/assets/c7eca34b-c7bb-4e16-af4a-76afdca164a3" />
+
 
 
 ---
@@ -56,10 +57,6 @@ Connect Google Classroom using Google OAuth and bring coursework directly into A
 - Track assignment progress and completion status.
 - Mark assignments as completed directly from AutoMate AI.
 - Keep assignment completion status synchronized between AutoMate AI and Google Classroom.
-
-**No more manually updating the same assignment in multiple places.**
-
-When an assignment is marked as done through the supported integration, its updated status is reflected across the connected platforms.
 
 ### 3. 📄 AI-Powered Document Analysis
 
@@ -116,23 +113,14 @@ It helps students:
 - Create tasks and calendar events.
 - Plan around upcoming submissions.
 - Turn natural-language requests into actionable steps.
+The Agent can search notes and other files in the connected student's Google Drive, then use relevant content to answer questions. Google Drive access requires the student to sign in and grant the requested permissions.
 
 **It doesn't just suggest what to do — it can prepare actions for execution.**
-
-For example:
-
-"I have a Maths assignment due tomorrow and a UHV submission pending. Help me organize my day."
-
-The Agent can understand the workload, propose a plan, and prepare relevant tasks or calendar events.
-
-All proposed actions require student approval before execution.
 
 ### 6. 🎙️ Voice Assistant
 
 Interact with your academic assistant through voice instead of typing every request.
-
 Students can use voice-based interaction to communicate with the assistant, making academic planning and task management more convenient.
-
 Whether you want help organizing your day or need to interact with your academic assistant hands-free, voice interaction makes AutoMate AI more accessible and natural.
 
 ### 7. 📅 Google Calendar Integration & Smart Reminders
@@ -146,10 +134,6 @@ AutoMate AI integrates with Google Calendar to help students organize their acad
 - Organize study sessions and assignment deadlines.
 - Turn natural-language requests into scheduled events.
 - Keep important academic activities visible in the student's calendar.
-
-For example:
-
-"Remind me to complete my Maths assignment tomorrow at 6 PM."
 
 The Agent can prepare a calendar event with the requested date and time, which is executed after the student approves it.
 
