@@ -24,11 +24,17 @@ import {
   TrendingDown,
 } from 'lucide-react';
 
+import type { AuthUser } from '@/types';
+
 type LandingProps = {
+  user: AuthUser | null;
+  authLoading?: boolean;
+  authError?: string | null;
+  onGoogleLogin: () => void;
   onLaunch: () => void;
 };
 
-export default function Landing({ onLaunch }: LandingProps) {
+export default function Landing({ user, authLoading, authError, onGoogleLogin, onLaunch }: LandingProps) {
   const [scrolled, setScrolled] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -76,16 +82,25 @@ export default function Landing({ onLaunch }: LandingProps) {
           </div>
 
           <div className="hidden items-center gap-3 md:flex">
-            <button
-              onClick={onLaunch}
-              className="text-sm font-semibold text-ink-700 transition-colors hover:text-ink-900"
-            >
-              Sign in
-            </button>
-            <button onClick={onLaunch} className="btn-primary">
-              Launch App
-              <ArrowRight className="h-4 w-4" />
-            </button>
+            {user ? (
+              <button onClick={onLaunch} className="btn-primary">
+                Open Dashboard ({user.name.split(' ')[0]})
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            ) : (
+              <>
+                <button
+                  onClick={onLaunch}
+                  className="text-sm font-semibold text-ink-700 transition-colors hover:text-ink-900"
+                >
+                  Try Demo
+                </button>
+                <button onClick={onGoogleLogin} disabled={authLoading} className="btn-primary">
+                  Sign in with Google
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              </>
+            )}
           </div>
 
           <button
@@ -109,9 +124,20 @@ export default function Landing({ onLaunch }: LandingProps) {
                   {l.label}
                 </a>
               ))}
-              <button onClick={onLaunch} className="btn-primary mt-2">
-                Launch App <ArrowRight className="h-4 w-4" />
-              </button>
+              {user ? (
+                <button onClick={onLaunch} className="btn-primary mt-2">
+                  Open Dashboard <ArrowRight className="h-4 w-4" />
+                </button>
+              ) : (
+                <>
+                  <button onClick={onGoogleLogin} className="btn-primary mt-2">
+                    Sign in with Google <ArrowRight className="h-4 w-4" />
+                  </button>
+                  <button onClick={onLaunch} className="btn-ghost">
+                    Try Demo
+                  </button>
+                </>
+              )}
             </div>
           </div>
         )}
@@ -142,14 +168,29 @@ export default function Landing({ onLaunch }: LandingProps) {
  happen, and executes approved actions — all powered by Gemini.
             </p>
 
+            {authError && (
+              <div className="mx-auto mt-6 max-w-xl rounded-xl bg-coral-50 px-4 py-3 text-sm font-medium text-coral-700 ring-1 ring-coral-200">
+                {authError}
+              </div>
+            )}
+
             <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row animate-fade-up [animation-delay:200ms] opacity-0">
-              <button onClick={onLaunch} className="btn-primary px-8 py-4 text-base">
-                Get Started Free
-                <ArrowRight className="h-5 w-5" />
-              </button>
-              <a href="#how" className="btn-ghost px-8 py-4 text-base">
-                See How It Works
-              </a>
+              {user ? (
+                <button onClick={onLaunch} className="btn-primary px-8 py-4 text-base">
+                  Open Your Dashboard
+                  <ArrowRight className="h-5 w-5" />
+                </button>
+              ) : (
+                <>
+                  <button onClick={onGoogleLogin} className="btn-primary px-8 py-4 text-base">
+                    Continue with Google
+                    <ArrowRight className="h-5 w-5" />
+                  </button>
+                  <button onClick={onLaunch} className="btn-ghost px-8 py-4 text-base">
+                    Explore Demo
+                  </button>
+                </>
+              )}
             </div>
 
             <div className="mt-10 flex flex-wrap items-center justify-center gap-x-8 gap-y-3 text-sm text-ink-500 animate-fade-in [animation-delay:400ms] opacity-0">

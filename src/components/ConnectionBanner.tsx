@@ -1,8 +1,14 @@
 import { useState, useEffect } from 'react';
-import { Wifi, WifiOff, Loader2, Server, X } from 'lucide-react';
+import { Wifi, WifiOff, Loader2, Server, X, LogIn } from 'lucide-react';
 import { isConnected, onConnectionChange, probeBackend } from '@/api';
+import type { AuthUser } from '@/types';
 
-export default function ConnectionBanner() {
+type BannerProps = {
+  user?: AuthUser | null;
+  onGoogleLogin?: () => void;
+};
+
+export default function ConnectionBanner({ user, onGoogleLogin }: BannerProps) {
   const [connected, setConnectedState] = useState<boolean | null>(isConnected());
   const [checking, setChecking] = useState(false);
   const [dismissed, setDismissed] = useState(false);
@@ -12,14 +18,43 @@ export default function ConnectionBanner() {
     return unsub;
   }, []);
 
-  // Don't show banner if connected or dismissed
-  if (connected === true || dismissed) return null;
+  if (dismissed) return null;
+  if (connected === true && user) return null;
 
   const handleRetry = async () => {
     setChecking(true);
     await probeBackend();
     setChecking(false);
   };
+
+  if (connected === true && !user) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-brand-50 px-4 py-2.5 text-sm ring-1 ring-brand-200">
+        <div className="flex items-center gap-2.5">
+          <LogIn className="h-4 w-4 text-brand-600" />
+          <span className="font-medium text-brand-900">
+            Previewing demo data. Sign in with Google to use your own Classroom, Calendar, and Drive notes.
+          </span>
+        </div>
+        <div className="flex items-center gap-2">
+          {onGoogleLogin && (
+            <button
+              onClick={onGoogleLogin}
+              className="flex items-center gap-1.5 rounded-lg bg-brand-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-brand-700"
+            >
+              Sign in with Google
+            </button>
+          )}
+          <button
+            onClick={() => setDismissed(true)}
+            className="flex h-7 w-7 items-center justify-center rounded-lg text-brand-600 transition-colors hover:bg-brand-100"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex items-center justify-between gap-3 bg-amber-50 px-4 py-2.5 text-sm ring-1 ring-amber-200">
@@ -55,7 +90,7 @@ export default function ConnectionBanner() {
   );
 }
 
-export function ConnectionPill() {
+export function ConnectionPill({ user }: { user?: AuthUser | null }) {
   const [connected, setConnectedState] = useState<boolean | null>(isConnected());
 
   useEffect(() => {
@@ -75,15 +110,20 @@ export function ConnectionPill() {
   return (
     <span
       className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${
-        connected
+        connected && user
           ? 'bg-mint-100 text-mint-700'
           : 'bg-amber-100 text-amber-700'
       }`}
     >
-      {connected ? (
+      {connected && user ? (
         <>
           <Server className="h-3 w-3" />
-          Live API
+          Live Account
+        </>
+      ) : connected ? (
+        <>
+          <Server className="h-3 w-3" />
+          Demo (Sign in)
         </>
       ) : (
         <>

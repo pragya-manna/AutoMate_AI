@@ -11,15 +11,17 @@ import {
   Sparkles,
   Zap,
 } from 'lucide-react';
-import type { DashboardData, DashboardPage } from '@/types';
+import type { AuthUser, DashboardData, DashboardPage } from '@/types';
 import { StatCard, PriorityBadge } from '../DashboardLayout';
 
 type Props = {
   data: DashboardData;
   setPage: (p: DashboardPage) => void;
+  user?: AuthUser | null;
 };
 
-export default function Overview({ data, setPage }: Props) {
+export default function Overview({ data, setPage, user }: Props) {
+  const firstName = user?.name?.split(' ')[0] || 'Student';
   const today = new Date();
   const upcomingEvents = data.events
     .filter((e) => new Date(e.date) >= today)
@@ -28,7 +30,7 @@ export default function Overview({ data, setPage }: Props) {
 
   const activeAssignments = data.assignments
     .filter((a) => a.status !== 'submitted' && a.status !== 'graded')
-    .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
+    .sort((a, b) => (a.dueDate || '9999-12-31').localeCompare(b.dueDate || '9999-12-31'))
     .slice(0, 4);
 
   return (
@@ -43,7 +45,7 @@ export default function Overview({ data, setPage }: Props) {
               <Sparkles className="h-3.5 w-3.5" />
               AI Analysis Complete
             </div>
-            <h2 className="font-display text-2xl font-bold text-white">Welcome back, Pragya</h2>
+            <h2 className="font-display text-2xl font-bold text-white">Welcome back, {firstName}</h2>
             <p className="mt-1 max-w-lg text-sm text-ink-400">
               You have {data.stats.pendingAssignments} pending assignments and {data.stats.upcomingDeadlines} deadlines this week.
               {data.risks.length > 0 && ` I've detected ${data.risks.length} risk${data.risks.length > 1 ? 's' : ''} that need your attention.`}
@@ -202,7 +204,9 @@ export default function Overview({ data, setPage }: Props) {
                 >
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium text-ink-900">{a.title}</p>
-                    <p className="text-xs text-ink-500">{a.subject} · Due {new Date(a.dueDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</p>
+                    <p className="text-xs text-ink-500">
+                      {a.subject} · {a.dueDate ? `Due ${new Date(a.dueDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : 'No due date'}
+                    </p>
                     <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-ink-100">
                       <div
                         className={`h-full rounded-full ${a.progress >= 80 ? 'bg-mint-500' : a.progress >= 40 ? 'bg-brand-500' : 'bg-amber-500'}`}

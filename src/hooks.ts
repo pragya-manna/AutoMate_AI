@@ -10,26 +10,26 @@ import {
   probeBackend,
   mockDashboardData,
 } from '@/api';
-import type {
-  DashboardData,
-  UploadedDocument,
-  Assignment,
-  MemoryEntry,
-  Integration,
-} from '@/types';
 
 // Generic hook: tries real API, falls back to mock data
 function useApiData<T>(
   fetcher: () => Promise<T>,
   mockData: T,
-  deps: unknown[] = []
+  deps: unknown[] = [],
+  enabled: boolean = true
 ): { data: T; loading: boolean; error: string | null; usingMock: boolean; refetch: () => void } {
   const [data, setData] = useState<T>(mockData);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(enabled);
   const [error, setError] = useState<string | null>(null);
   const [usingMock, setUsingMock] = useState(true);
 
   const load = useCallback(async () => {
+    if (!enabled) {
+      setData(mockData);
+      setUsingMock(true);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -44,7 +44,7 @@ function useApiData<T>(
       setLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, deps);
+  }, [...deps, enabled]);
 
   useEffect(() => {
     load();
@@ -53,32 +53,32 @@ function useApiData<T>(
   // Listen for connection changes and refetch when backend comes online
   useEffect(() => {
     const unsub = onConnectionChange((connected) => {
-      if (connected) load();
+      if (connected && enabled) load();
     });
     return unsub;
-  }, [load]);
+  }, [load, enabled]);
 
   return { data, loading, error, usingMock, refetch: load };
 }
 
-export function useDashboard() {
-  return useApiData(fetchDashboard, mockDashboardData);
+export function useDashboard(userId?: string | null) {
+  return useApiData(fetchDashboard, mockDashboardData, [userId ?? 'anon'], Boolean(userId));
 }
 
-export function useDocuments() {
-  return useApiData(fetchDocuments, mockDashboardData.documents);
+export function useDocuments(userId?: string | null) {
+  return useApiData(fetchDocuments, mockDashboardData.documents, [userId ?? 'anon'], Boolean(userId));
 }
 
-export function useAssignments() {
-  return useApiData(fetchAssignments, mockDashboardData.assignments);
+export function useAssignments(userId?: string | null) {
+  return useApiData(fetchAssignments, mockDashboardData.assignments, [userId ?? 'anon'], Boolean(userId));
 }
 
-export function useMemory() {
-  return useApiData(fetchMemory, mockDashboardData.memory);
+export function useMemory(userId?: string | null) {
+  return useApiData(fetchMemory, mockDashboardData.memory, [userId ?? 'anon'], Boolean(userId));
 }
 
-export function useIntegrations() {
-  return useApiData(fetchIntegrations, mockDashboardData.integrations);
+export function useIntegrations(userId?: string | null) {
+  return useApiData(fetchIntegrations, mockDashboardData.integrations, [userId ?? 'anon'], Boolean(userId));
 }
 
 export function useConnectionStatus() {

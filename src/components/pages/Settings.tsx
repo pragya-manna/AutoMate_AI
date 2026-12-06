@@ -52,7 +52,7 @@ export default function Settings() {
   return (
     <div className="max-w-3xl space-y-6">
       {/* Backend connection */}
-      <Section icon={Server} title="Backend Connection" desc="Connect to your local Python + FastAPI server.">
+      <Section icon={Server} title="Backend Connection" desc="Connect to your local or deployed FastAPI server.">
         <Field
           label="API Base URL"
           value={config.baseUrl}
@@ -167,9 +167,8 @@ export default function Settings() {
           <div>
             <h4 className="text-sm font-semibold text-ink-900">How connections work</h4>
             <p className="mt-1 text-sm text-ink-600">
-              All credentials are stored locally in your browser's localStorage and are only sent to your own backend server.
-              AutoMate AI does not proxy through Bolt — you connect directly to your local FastAPI instance.
-              Implement the expected API endpoints listed in the source code (<code className="rounded bg-brand-100 px-1.5 py-0.5 text-xs">src/api.ts</code>) on your backend.
+              API settings are stored in your browser&apos;s localStorage and talk directly to your configured FastAPI backend.
+              In production, set <code className="rounded bg-brand-100 px-1.5 py-0.5 text-xs">VITE_API_URL</code> or deploy the unified Docker container so the UI and backend share one URL.
             </p>
           </div>
         </div>

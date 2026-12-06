@@ -75,6 +75,7 @@ export type AgentMessage = {
   content: string;
   timestamp: string;
   actions?: ProposedAction[];
+  usedTools?: { tool: string; label: string; fileId?: string }[];
   status?: AgentStatus;
 };
 
@@ -82,9 +83,26 @@ export type ProposedAction = {
   id: string;
   label: string;
   description: string;
-  type: 'calendar_event' | 'task_create' | 'reminder' | 'file_organize' | 'draft_outline';
+  type: 'calendar_event' | 'task_create' | 'reminder' | 'file_organize' | 'draft_outline' | 'import_drive_file';
   approved: boolean;
   executed: boolean;
+};
+
+export type AuthUser = {
+  id: string;
+  email: string;
+  name: string;
+  avatarUrl?: string | null;
+  googleConnected: boolean;
+};
+
+export type DriveFile = {
+  id: string;
+  name: string;
+  mimeType: string;
+  modifiedTime?: string;
+  size?: string | number;
+  webViewLink?: string;
 };
 
 export type MemoryEntry = {

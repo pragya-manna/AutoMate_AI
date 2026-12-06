@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Upload,
   FileText,
@@ -14,13 +14,20 @@ import {
   Calendar,
   ListTodo,
   Sparkles,
+  Cloud,
+  Search,
+  Download,
+  ExternalLink,
 } from 'lucide-react';
-import type { DashboardData, UploadedDocument, DocumentType } from '@/types';
+import type { AuthUser, DashboardData, DriveFile, UploadedDocument, DocumentType } from '@/types';
 import { StatusBadge } from '../DashboardLayout';
-import { deleteDocument, uploadDocument } from '@/api';
+import { deleteDocument, fetchDriveFiles, importDriveFile, uploadDocument } from '@/api';
 
 type Props = {
   data: DashboardData;
+  user?: AuthUser | null;
+  onRefresh?: () => void;
+  onGoogleLogin?: () => void;
 };
 
 const docIcons: Record<DocumentType, typeof FileText> = {
@@ -47,12 +54,60 @@ function formatSize(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-export default function Documents({ data }: Props) {
+export default function Documents({ data, user, onRefresh, onGoogleLogin }: Props) {
   const [docs, setDocs] = useState<UploadedDocument[]>(data.documents);
   const [uploading, setUploading] = useState(false);
   const [selected, setSelected] = useState<UploadedDocument | null>(null);
   const [dragActive, setDragActive] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+
+  // Google Drive picker state
+  const [driveOpen, setDriveOpen] = useState(false);
+  const [driveQuery, setDriveQuery] = useState('');
+  const [driveFiles, setDriveFiles] = useState<DriveFile[]>([]);
+  const [driveLoading, setDriveLoading] = useState(false);
+  const [driveError, setDriveError] = useState<string | null>(null);
+  const [importingId, setImportingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDocs(data.documents);
+  }, [data.documents]);
+
+  const loadDriveFiles = async (q?: string) => {
+    setDriveLoading(true);
+    setDriveError(null);
+    try {
+      const files = await fetchDriveFiles(q);
+      setDriveFiles(files);
+    } catch (err) {
+      setDriveError(err instanceof Error ? err.message : 'Could not load Google Drive files.');
+    } finally {
+      setDriveLoading(false);
+    }
+  };
+
+  const handleToggleDrive = () => {
+    const next = !driveOpen;
+    setDriveOpen(next);
+    if (next && user && driveFiles.length === 0) {
+      void loadDriveFiles();
+    }
+  };
+
+  const handleImportDrive = async (file: DriveFile) => {
+    setImportingId(file.id);
+    setDriveError(null);
+    try {
+      const imported = await importDriveFile(file.id);
+      setDocs((prev) => [imported, ...prev]);
+      setSelected(imported);
+      onRefresh?.();
+    } catch (err) {
+      setDriveError(err instanceof Error ? err.message : `Failed to import ${file.name}.`);
+    } finally {
+      setImportingId(null);
+    }
+  };
 
   const handleFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -74,6 +129,7 @@ export default function Documents({ data }: Props) {
       );
 
       setDocs((prev) => [...uploadedDocs, ...prev]);
+      onRefresh?.();
     } catch (error) {
       window.alert(
         error instanceof Error
@@ -141,18 +197,135 @@ export default function Documents({ data }: Props) {
         <p className="mt-1 text-sm text-ink-500">
           Drop PDFs, screenshots, announcements, or notes here — or click to browse
         </p>
-        <button
-          onClick={() => fileInput.current?.click()}
-          className="mt-4 btn-primary"
-          disabled={uploading}
-        >
-          <Upload className="h-4 w-4" />
-          Choose Files
-        </button>
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
+          <button
+            onClick={() => fileInput.current?.click()}
+            className="btn-primary"
+            disabled={uploading}
+          >
+            <Upload className="h-4 w-4" />
+            Choose Files
+          </button>
+          <button
+            type="button"
+            onClick={handleToggleDrive}
+            className="inline-flex items-center gap-2 rounded-xl bg-amber-50 px-5 py-3 text-sm font-semibold text-amber-800 ring-1 ring-amber-200 transition-all hover:bg-amber-100"
+          >
+            <Cloud className="h-4 w-4 text-amber-600" />
+            {driveOpen ? 'Hide Google Drive' : 'Import from Google Drive'}
+          </button>
+        </div>
         <p className="mt-3 text-xs text-ink-400">
           Gemini will extract deadlines, requirements, and key topics automatically
         </p>
       </div>
+
+      {/* Google Drive browser */}
+      {driveOpen && (
+        <div className="card p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-100 text-amber-600">
+                <Cloud className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="font-display text-base font-bold text-ink-900">Google Drive Notes &amp; Files</h3>
+                <p className="text-xs text-ink-500">
+                  {user ? `Connected to ${user.email}` : 'Sign in with Google to browse your Drive'}
+                </p>
+              </div>
+            </div>
+
+            {user ? (
+              <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 rounded-xl bg-ink-50 px-3 py-2 ring-1 ring-ink-200">
+                  <Search className="h-4 w-4 text-ink-400" />
+                  <input
+                    value={driveQuery}
+                    onChange={(e) => setDriveQuery(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && void loadDriveFiles(driveQuery)}
+                    placeholder="Search Drive notes (e.g. DBMS, OS)..."
+                    className="w-52 bg-transparent text-sm text-ink-900 placeholder-ink-400 outline-none"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void loadDriveFiles(driveQuery)}
+                  disabled={driveLoading}
+                  className="rounded-xl bg-ink-900 px-4 py-2 text-sm font-semibold text-white hover:bg-ink-800 disabled:opacity-50"
+                >
+                  {driveLoading ? 'Searching...' : 'Search'}
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={onGoogleLogin}
+                className="btn-primary text-xs"
+              >
+                Sign in with Google
+              </button>
+            )}
+          </div>
+
+          {driveError && (
+            <div className="rounded-xl bg-coral-50 px-4 py-2.5 text-sm text-coral-700 ring-1 ring-coral-200">
+              {driveError}
+            </div>
+          )}
+
+          {user && (
+            <div className="max-h-72 overflow-y-auto divide-y divide-ink-100 rounded-xl ring-1 ring-ink-200">
+              {driveLoading ? (
+                <div className="flex items-center justify-center gap-2 p-6 text-sm text-ink-500">
+                  <Loader2 className="h-4 w-4 animate-spin" /> Loading files from Google Drive...
+                </div>
+              ) : driveFiles.length === 0 ? (
+                <div className="p-6 text-center text-sm text-ink-500">
+                  No matching files found in your Google Drive.
+                </div>
+              ) : (
+                driveFiles.map((df) => (
+                  <div key={df.id} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-ink-50">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold text-ink-900">{df.name}</p>
+                      <p className="text-xs text-ink-400">
+                        {df.mimeType.replace('application/vnd.google-apps.', 'Google ')}
+                        {df.modifiedTime ? ` · Modified ${new Date(df.modifiedTime).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : ''}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {df.webViewLink && (
+                        <a
+                          href={df.webViewLink}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-400 hover:bg-ink-100 hover:text-ink-700"
+                          title="Open in Google Drive"
+                        >
+                          <ExternalLink className="h-4 w-4" />
+                        </a>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void handleImportDrive(df)}
+                        disabled={importingId === df.id}
+                        className="flex items-center gap-1.5 rounded-lg bg-brand-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-600 disabled:opacity-50"
+                      >
+                        {importingId === df.id ? (
+                          <><Loader2 className="h-3.5 w-3.5 animate-spin" /> Importing...</>
+                        ) : (
+                          <><Download className="h-3.5 w-3.5" /> Import &amp; Analyze</>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Document grid */}
       <div className="grid gap-6 lg:grid-cols-3">

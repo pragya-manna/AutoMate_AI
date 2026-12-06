@@ -8,19 +8,25 @@ import {
   Send,
   Loader2,
 } from 'lucide-react';
-import type { DashboardData, MemoryEntry } from '@/types';
+import type { AuthUser, DashboardData, MemoryEntry } from '@/types';
 import { fetchMemory, queryMemory } from '@/api';
 
 type Props = {
   data: DashboardData;
+  user?: AuthUser | null;
 };
 
-export default function Memory({ data }: Props) {
+export default function Memory({ data, user }: Props) {
   const [entries, setEntries] = useState<MemoryEntry[]>(data.memory);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
+    setEntries(data.memory);
+  }, [data.memory]);
+
+  useEffect(() => {
+    if (!user) return;
     let cancelled = false;
 
     fetchMemory()
@@ -40,7 +46,7 @@ export default function Memory({ data }: Props) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [user]);
 
   const handleQuery = async () => {
     const question = query.trim();
